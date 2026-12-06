@@ -1,4 +1,12 @@
 .env
+.env.*
+*.pem
+*.key
+credentials*.json
+client_secret*.json
+service-account*.json
+token.json
+.claude
 .git
 .venv
 venv

@@ -2,6 +2,22 @@
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+# Google Drive / service account (fitur opsional)
+credentials*.json
+client_secret*.json
+service-account*.json
+token.json
+token.pickle
+# ngrok config berisi authtoken
+ngrok.yml
+# Override lokal (sering berisi password)
+docker-compose.override.yml
+# Setting lokal Claude Code
+.claude/settings.local.json
 
 # Python
 __pycache__/
@@ -13,13 +29,24 @@ venv/
 .ruff_cache/
 *.egg-info/
 
-# Data mentah (PDF & dataset dibagikan via link, bukan di-commit kalau besar)
-data/pdf/*.pdf
-data/sql/*.csv
-data/sql/*.sql
+# Data mentah (PDF & dataset dibagikan via link, tidak di-commit)
+data/pdf/*
+data/sql/*
 !data/**/.gitkeep
+
+# Schema/seed dataset di db/init (berisi data pelanggan); hanya ekstensi yang di-commit
+db/init/*.sql
+!db/init/00_extensions.sql
+
+# Dump database & log
+*.dump
+*.backup
+*.sqlite
+*.db
+*.log
 
 # OS / IDE
 .DS_Store
+Thumbs.db
 .idea/
 .vscode/

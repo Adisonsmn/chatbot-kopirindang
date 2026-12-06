@@ -1,0 +1,62 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+Telegram bot for staff of "Kopi Rindang" (fictional 3-outlet coffee chain in Bandung). It answers questions from 5 internal PDFs (RAG, codes RDG-01..RDG-05) and summarizes sales data from PostgreSQL (SQL). University final project (Big Data Lab Telkom University, Study Case 2). Code comments, docs, prompts and bot replies are in **Bahasa Indonesia**; keep new user-facing text and docstrings in Indonesian.
+
+Module ownership (shows up as `TODO (A/B/C)` in code): **A** = `app/rag`, **B** = `app/sql`, **C** = `app/agent`, `app/telegram`, deploy. Much of the code is still stubs (`raise NotImplementedError` / placeholder returns).
+
+## Commands
+
+```bash
+# Full stack (Postgres+pgvector and app on :8000)
+cp .env.example .env
+docker compose up -d --build
+docker compose exec app python -m app.rag.ingest      # embed data/pdf/*.pdf into pgvector
+docker compose exec app python -m scripts.set_webhook # needs PUBLIC_BASE_URL (e.g. ngrok https URL)
+
+# Local dev: DB in Docker, app on host (set POSTGRES_HOST=localhost in .env)
+docker compose up -d db
+uvicorn app.main:app --reload
+
+# Tests (pyproject sets testpaths=tests, pythonpath=.)
+pytest
+pytest tests/test_scenarios.py::test_router_stub_out_of_scope
+pytest "tests/test_scenarios.py::test_scenario[SQL-1]"
+
+# Reset DB after changing db/init/*.sql (init scripts only run on an empty volume)
+docker compose down -v && docker compose up -d
+```
+
+No linter/formatter is configured. Tests are excluded from the Docker image (`.dockerignore`), so run pytest on the host. `test_webhook_ignores_non_text_update` posts without a secret header, so it fails if `TELEGRAM_WEBHOOK_SECRET` is set in a local `.env`.
+
+## Architecture
+
+Request flow: Telegram → `POST /telegram/webhook` (`app/telegram/webhook.py`, checks `X-Telegram-Bot-Api-Secret-Token`) → `app.agent.graph.ask(question, thread_id=str(chat_id))` run in a threadpool (graph is sync) → reply sent via `app/telegram/client.py` (httpx). If `TELEGRAM_BOT_TOKEN` is empty the reply is only logged, which is how tests exercise the webhook.
+
+**LangGraph agent** (`app/agent/graph.py`): `START → router → {rag | sql | both (fan-out to rag+sql in parallel) | none} → answer → END`. `AgentState` carries `messages` (add_messages reducer), `route`, `rag_context`, `sql_context`; the rag/sql nodes write context strings and `answer_node` is meant to combine them with `SYSTEM_PROMPT` (`app/agent/prompts.py`) and message history via the LLM. The compiled graph is cached with `lru_cache` in `build_graph()`.
+
+- **Router** (`app/agent/router.py`): currently keyword-based (`Route = Literal["rag","sql","both","none"]`) so the flow is testable without an LLM; out-of-scope keywords (stok, laba, gaji, franchise) win first, unmatched questions default to `rag`. Planned to be replaced by LLM structured output.
+- **Memory** (`app/agent/memory.py`): checkpointer keyed by `thread_id` = Telegram chat_id, enabling follow-ups like "Kalau outlet Dago saja?". Currently `MemorySaver` (in-process); intended to move to `PostgresSaver` using `settings.psycopg_dsn`.
+- **LLM/embeddings** (`app/agent/llm.py`): Sumopod, an OpenAI-compatible API, used through `ChatOpenAI` / `OpenAIEmbeddings` with `base_url=SUMOPOD_BASE_URL`.
+
+**RAG** (`app/rag`): `ingest.py` should load `data/pdf/*.pdf` per page, chunk, embed, and store in PGVector (langchain-postgres) collection `kopi_rindang_docs`. `retriever.retrieve()` returns `Evidence(doc_code, title, page, text)`; answers must cite document code and 1-based PDF page, e.g. `(RDG-02, hal. 2)`.
+
+**SQL** (`app/sql`): SQLAlchemy engine in `db.py`; `tools.py` defines the tool signatures (`query_sales_summary`, `query_member_history`, `query_top_products`) over tables `produk`, `pelanggan`, `transaksi`. Connection should be read-only.
+
+**Config** (`app/config.py`): pydantic-settings reading `.env`, cached via `get_settings()`. Two DSNs: `database_url` (`postgresql+psycopg://`, for SQLAlchemy/langchain-postgres) and `psycopg_dsn` (plain `postgresql://`, for psycopg/PostgresSaver). In compose, the app service overrides `POSTGRES_HOST=db`.
+
+**Data/DB**: PDFs (`data/pdf/`) and dataset files (`data/sql/`) are gitignored and shared out of band. `db/init/*.sql` runs in filename order on first DB start; `00_extensions.sql` enables pgvector, and schema/seed are expected as `10_schema.sql`, `20_seed.sql`.
+
+## Business rules for SQL answers (from the brief)
+
+- Count transactions with `COUNT(DISTINCT` receipt/nota number`)`, not row count.
+- Exclude cancelled (`dibatalkan`) and `refund` transactions from sales; only status "selesai" counts.
+- Data covers only 1 Aug – 31 Oct 2026. There is no stock, cost, or profit data: such questions must be answered as unavailable, never invented.
+- Validation reference figures: 29 active products, 56 active members, 479 completed transactions, revenue Rp25.711.800 (Aug–Oct 2026).
+
+## Test scenarios
+
+`tests/test_scenarios.py` holds the 10 required scenarios (3 RAG, 4 SQL, 1 combined, 1 follow-up, 1 not-found) with expected answers; `test_scenario` is skipped until the modules are implemented, and `test_scenario_count` enforces the category mix. Keep `tests/scenarios.md` (report table with actual results/evidence) in sync with `SCENARIOS`.
