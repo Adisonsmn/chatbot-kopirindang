@@ -60,3 +60,8 @@ Request flow: Telegram → `POST /telegram/webhook` (`app/telegram/webhook.py`, 
 ## Test scenarios
 
 `tests/test_scenarios.py` holds the 10 required scenarios (3 RAG, 4 SQL, 1 combined, 1 follow-up, 1 not-found) with expected answers; `test_scenario` is skipped until the modules are implemented, and `test_scenario_count` enforces the category mix. Keep `tests/scenarios.md` (report table with actual results/evidence) in sync with `SCENARIOS`.
+
+## Git rules
+
+- Every commit must be authored and committed as `Adisonsmn <adisonsmn07@gmail.com>`, and Adisonsmn must be the only contributor: no `Co-Authored-By`, `Claude-Session`, or other attribution trailers in commit messages, and no "Generated with Claude Code" lines in PR descriptions. A local `.git/hooks/commit-msg` hook strips such trailers and rejects other author identities.
+- Remote: `origin` = https://github.com/Adisonsmn/chatbot-kopirindang.git
