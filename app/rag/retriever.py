@@ -1,7 +1,4 @@
-"""Retrieval dokumen untuk dipakai node RAG di agent.
-
-TODO (Anggota A): ganti stub dengan PGVector retriever + jawaban ber-sitasi.
-"""
+"""Retrieval dokumen untuk dipakai node RAG di agent."""
 
 import sys
 from dataclasses import dataclass
