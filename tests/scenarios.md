@@ -5,9 +5,9 @@ Isi kolom hasil aktual, status, dan bukti (screenshot Telegram) saat pengujian.
 
 | ID | Jenis | Pertanyaan | Hasil yang diharapkan | Hasil aktual | Status | Bukti |
 |---|---|---|---|---|---|---|
-| RAG-1 | RAG | Jam berapa outlet Dago tutup? | 09.00–24.00, last order 23.30 (RDG-02, hal. 2) | | | |
-| RAG-2 | RAG | Bagaimana kebijakan refund jika pesanan salah? | Sesuai RDG-04 + halaman | | | |
-| RAG-3 | RAG | Apa saja tier membership dan keuntungannya? | Sesuai RDG-03 + halaman | | | |
+| RAG-1 | RAG | Jam berapa outlet Dago tutup? | 09.00–24.00, last order 23.30 (RDG-02, hal. 2) | Retrieval: RDG-02 hal. 2 masuk 4 teratas (peringkat 4) | Lulus (retrieval) | |
+| RAG-2 | RAG | Bagaimana kebijakan refund jika pesanan salah? | Refund jika produk tidak sesuai pesanan, tunjukkan nota, diajukan maks. 1×24 jam; dana kembali lewat metode bayar yang sama (RDG-04, hal. 3) | Retrieval: RDG-04 hal. 3 di peringkat 1 | Lulus (retrieval) | |
+| RAG-3 | RAG | Apa saja tier membership dan keuntungannya? | Reguler: poin; Silver (≥Rp500.000/3 bulan): diskon 5% + poin; Gold (≥Rp1.500.000/3 bulan): diskon 10% + poin + 1 minuman gratis di bulan ulang tahun (RDG-03, hal. 2) | Retrieval: RDG-03 hal. 2 di peringkat 1, memuat ketiga tier | Lulus (retrieval) | |
 | SQL-1 | SQL | Berapa omzet Oktober 2026? | Rp8.597.400 dari 165 transaksi selesai | | | |
 | SQL-2 | SQL | Bagaimana transaksi Rina Kartikasari (MBR-001) pada Oktober 2026? | 3 transaksi selesai, total Rp195.600 | | | |
 | SQL-3 | SQL | Apa 5 produk terlaris Agustus–Oktober 2026? | Sesuai dataset, status selesai saja | | | |
