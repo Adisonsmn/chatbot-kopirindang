@@ -1,18 +1,36 @@
 """Graph LangGraph: router -> (rag | sql | both | none) -> answer.
 
-Semua node masih stub. thread_id = chat_id Telegram, jadi pertanyaan lanjutan
-("Kalau outlet Dago saja?") bisa memakai konteks pesan sebelumnya.
+thread_id = chat_id Telegram; riwayat disimpan checkpointer (PostgresSaver), jadi
+pertanyaan lanjutan ("Kalau outlet Dago saja?") memakai konteks pesan sebelumnya.
 """
 
+import json
+import logging
+import re
 from functools import lru_cache
 from typing import Annotated, TypedDict
 
-from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
+from pydantic import BaseModel, Field
 
+from app.agent.llm import get_llm
 from app.agent.memory import get_checkpointer
-from app.agent.router import Route, route
+from app.agent.prompts import SQL_PROMPT, SYSTEM_PROMPT
+from app.agent.router import Route, route_llm
+from app.agent.sql_tools import SQL_TOOLS, TOOLS_BY_NAME
+
+log = logging.getLogger(__name__)
+
+HISTORY_LIMIT = 10  # pesan terakhir yang dikirim ke LLM (hemat token)
+RAG_K = 6  # RDG-02 hal. 2 (jam Dago) baru muncul di peringkat 4-5 dari similarity search
+
+NOT_AVAILABLE = (
+    "Maaf, informasi tersebut tidak tersedia di dokumen maupun data penjualan Kopi Rindang. "
+    "Data penjualan hanya mencakup transaksi 1 Agustus - 31 Oktober 2026, tanpa data stok, "
+    "biaya, laba, atau gaji."
+)
 
 
 class AgentState(TypedDict, total=False):
@@ -22,29 +40,112 @@ class AgentState(TypedDict, total=False):
     sql_context: str
 
 
+def _history(state: AgentState) -> list[AnyMessage]:
+    return state["messages"][-HISTORY_LIMIT:]
+
+
 def router_node(state: AgentState) -> AgentState:
-    question = state["messages"][-1].content
-    return {"route": route(question)}
+    # konteks giliran sebelumnya dikosongkan supaya tidak terbawa ke jawaban baru
+    return {"route": route_llm(_history(state)), "rag_context": "", "sql_context": ""}
 
 
 def rag_node(state: AgentState) -> AgentState:
-    # TODO (A): panggil app.rag.retriever.retrieve dan susun konteks + sitasi
-    return {"rag_context": "[stub RAG]"}
+    from app.rag.retriever import retrieve
+
+    question = state["messages"][-1].content
+    evidence = retrieve(question, k=RAG_K)
+    seen, parts = set(), []
+    for e in evidence:
+        key = (e.doc_code, e.page, e.text)
+        if key in seen:
+            continue
+        seen.add(key)
+        parts.append(f"[{e.doc_code}, hal. {e.page}] {e.title}\n{e.text}")
+    return {"rag_context": "\n\n---\n\n".join(parts) or "(tidak ada potongan dokumen yang relevan)"}
 
 
 def sql_node(state: AgentState) -> AgentState:
-    # TODO (B): panggil tool di app.sql.tools
-    return {"sql_context": "[stub SQL]"}
+    llm = get_llm().bind_tools(SQL_TOOLS)
+    msg = llm.invoke([SystemMessage(SQL_PROMPT), *_history(state)])
+    results = []
+    for call in msg.tool_calls:
+        fn = TOOLS_BY_NAME.get(call["name"])
+        try:
+            out = fn.invoke(call["args"]) if fn else {"error": f"tool {call['name']} tidak dikenal"}
+        except Exception as exc:  # jangan sampai satu query gagal menjatuhkan jawaban
+            log.exception("Tool SQL %s gagal", call["name"])
+            out = {"error": type(exc).__name__}
+        results.append({"tool": call["name"], "argumen": call["args"], "hasil": out})
+    if not results:
+        return {"sql_context": "(tidak ada query database yang dijalankan)"}
+    return {"sql_context": json.dumps(results, ensure_ascii=False, default=str)}
 
 
 def answer_node(state: AgentState) -> AgentState:
-    # TODO (C): panggil LLM dengan SYSTEM_PROMPT + konteks + riwayat pesan
-    r = state.get("route")
-    if r == "none":
-        text = "Maaf, informasi tersebut tidak tersedia di dokumen maupun data penjualan Kopi Rindang."
-    else:
-        text = f"(stub) route={r}. Jawaban akan dibuat setelah modul RAG/SQL selesai."
-    return {"messages": [AIMessage(content=text)]}
+    if state.get("route") == "none":
+        return {"messages": [AIMessage(content=NOT_AVAILABLE)]}
+
+    # dokumen ditaruh terakhir, dekat instruksi sitasi, supaya tidak tenggelam oleh JSON
+    context = []
+    if state.get("sql_context"):
+        context.append(f"HASIL QUERY DATABASE (JSON):\n{state['sql_context']}")
+    if state.get("rag_context"):
+        context.append(f"POTONGAN DOKUMEN:\n{state['rag_context']}")
+    system = SYSTEM_PROMPT + "\n\nKONTEKS:\n" + ("\n\n".join(context) or "(kosong)")
+    messages = [SystemMessage(system), *_history(state)]
+
+    if not state.get("rag_context"):
+        return {"messages": [AIMessage(content=to_plain(get_llm().invoke(messages).content))]}
+
+    # Ada dokumen: minta jawaban + daftar sumber terstruktur, supaya sitasi selalu muncul
+    # (LLM kadang lupa menulis sitasi di teks bebas). Sumber divalidasi terhadap label
+    # potongan yang benar-benar diambil, jadi sitasi karangan dibuang.
+    try:
+        out = get_llm().with_structured_output(AnswerWithSources, method="function_calling").invoke(messages)
+        text = _with_sources(out.jawaban, out.sumber, state["rag_context"])
+    except Exception:
+        log.exception("Jawaban terstruktur gagal, pakai teks biasa")
+        text = get_llm().invoke(messages).content
+    return {"messages": [AIMessage(content=to_plain(text))]}
+
+
+def to_plain(text: str) -> str:
+    """Buang sisa Markdown (Telegram dikirim tanpa parse_mode, jadi ** dan # tampil apa adanya)."""
+    text = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m[1] or m[2], text)
+    return re.sub(r"(?m)^#{1,6}\s+", "", text).strip()
+
+
+class AnswerWithSources(BaseModel):
+    """Jawaban untuk pengguna beserta sumber dokumen yang dipakai."""
+
+    jawaban: str = Field(
+        description="Jawaban lengkap untuk pengguna sesuai semua aturan di instruksi sistem: "
+                    "sertakan detail terkait dari bagian dokumen yang sama (mis. jam buka, jam tutup, "
+                    "dan last order; syarat dan batas waktu), dan sitasi (RDG-0X, hal. N). "
+                    "Teks biasa tanpa Markdown."
+    )
+    sumber: list[str] = Field(
+        default_factory=list,
+        description='Label potongan dokumen yang dipakai untuk jawaban, format "RDG-03, hal. 3". '
+                    "Kosongkan bila tidak memakai dokumen.",
+    )
+
+
+_LABEL = re.compile(r"RDG-0?(\d)\D+?(\d+)")
+
+
+def _with_sources(answer: str, sources: list[str], rag_context: str) -> str:
+    valid = {m.groups() for m in _LABEL.finditer(" ".join(re.findall(r"^\[(.+?)\]", rag_context, re.M)))}
+    cited, seen = [], set()
+    for s in sources:
+        m = _LABEL.search(s)
+        if m and m.groups() in valid and m.groups() not in seen:
+            seen.add(m.groups())
+            cited.append(f"RDG-0{m[1]}, hal. {m[2]}")
+    missing = [c for c in cited if c.replace(" ", "") not in answer.replace(" ", "")]
+    if missing:
+        answer = f"{answer.rstrip()}\n\nSumber: " + "; ".join(f"({c})" for c in missing)
+    return answer
 
 
 def _after_router(state: AgentState) -> list[str] | str:
@@ -80,3 +181,8 @@ def ask(question: str, thread_id: str) -> str:
         config={"configurable": {"thread_id": thread_id}},
     )
     return result["messages"][-1].content
+
+
+def reset_thread(thread_id: str) -> None:
+    """Hapus riwayat percakapan satu chat (/reset)."""
+    build_graph().checkpointer.delete_thread(thread_id)

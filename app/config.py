@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     postgres_db: str = "kopi_rindang"
     postgres_host: str = "localhost"
     postgres_port: int = 5432
+    # Opsional: user read-only untuk tool SQL bot (lihat db/readonly_user.sql)
+    postgres_ro_user: str = ""
+    postgres_ro_password: str = ""
 
     # Telegram
     telegram_bot_token: str = ""
