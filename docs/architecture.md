@@ -34,7 +34,7 @@ yang terbuka ke internet; Caddy hanya meneruskan `/health` dan `/telegram/webhoo
 | `router` | LLM structured output memilih `rag` / `sql` / `both` / `none` dengan melihat riwayat chat (pertanyaan lanjutan ikut topik sebelumnya). Kata kunci di luar cakupan (stok, laba, gaji, franchise) langsung `none`; bila LLM gagal, dipakai router kata kunci. Konteks giliran sebelumnya dikosongkan. |
 | `rag` | `retrieve(pertanyaan, k=6)` dari modul A: query rewriting oleh LLM, lalu similarity search di pgvector. Potongan diberi label `[RDG-0X, hal. N]`. |
 | `sql` | LLM memilih tool dan mengisi parameter (bulan, outlet, member) dari pertanyaan + riwayat, lalu memanggil fungsi modul B: `rekap_penjualan`, `penjualan_per_outlet`, `riwayat_member`, `produk_terlaris`. Hasil berupa JSON angka mentah. |
-| `answer` | LLM menyusun jawaban dari `SYSTEM_PROMPT` + konteks + riwayat. Bila ada dokumen, keluaran terstruktur (jawaban + sumber); sumber dicek terhadap label potongan yang benar-benar diambil lalu ditulis sebagai `Sumber: (RDG-0X, hal. N)`. Sisa Markdown dibuang karena Telegram dikirim sebagai teks biasa. Route `none` dijawab dengan pesan tetap "tidak tersedia". |
+| `answer` | LLM menyusun jawaban dari `SYSTEM_PROMPT` + konteks + riwayat. Bila ada dokumen, keluaran terstruktur (jawaban + sumber); sumber dicek terhadap label potongan yang benar-benar diambil lalu ditulis sebagai `Sumber: (RDG-0X, hal. N)`. Untuk pertanyaan penukaran poin, tabel hadiah diekstrak LLM dari dokumen lalu jumlah hadiah dan sisa poin dihitung di Python. Sisa Markdown dibuang karena Telegram dikirim sebagai teks biasa. Route `none` dijawab dengan pesan tetap "tidak tersedia". |
 
 ## Memory
 

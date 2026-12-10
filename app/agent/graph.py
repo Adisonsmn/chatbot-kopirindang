@@ -91,6 +91,8 @@ def answer_node(state: AgentState) -> AgentState:
         context.append(f"HASIL QUERY DATABASE (JSON):\n{state['sql_context']}")
     if state.get("rag_context"):
         context.append(f"POTONGAN DOKUMEN:\n{state['rag_context']}")
+    if calc := _redemption_calc(state):
+        context.append(calc)
     system = SYSTEM_PROMPT + "\n\nKONTEKS:\n" + ("\n\n".join(context) or "(kosong)")
     messages = [SystemMessage(system), *_history(state)]
 
@@ -107,6 +109,63 @@ def answer_node(state: AgentState) -> AgentState:
         log.exception("Jawaban terstruktur gagal, pakai teks biasa")
         text = get_llm().invoke(messages).content
     return {"messages": [AIMessage(content=to_plain(text))]}
+
+
+class RewardOption(BaseModel):
+    hadiah: str = Field(description="Nama hadiah tanpa angka jumlah di depannya, mis. 'minuman kategori Kopi atau Non-Kopi'")
+    poin: int = Field(description="Poin yang dibutuhkan untuk 1 hadiah")
+
+
+class RewardTable(BaseModel):
+    """Tabel penukaran poin yang tertulis di potongan dokumen."""
+
+    pilihan: list[RewardOption] = Field(default_factory=list)
+
+
+def _member_points(sql_context: str) -> tuple[str, int] | None:
+    try:
+        for r in json.loads(sql_context):
+            member = (r.get("hasil") or {}).get("member") or {}
+            if isinstance(member.get("poin"), int):
+                return member.get("nama", "member"), member["poin"]
+    except (ValueError, TypeError, AttributeError):
+        pass
+    return None
+
+
+def _redemption_calc(state: AgentState) -> str:
+    """Hitung penukaran poin di Python (LLM sesekali salah hitung, mis. memakai sisa poin).
+
+    Hanya jalan bila ada saldo poin member (SQL) dan potongan dokumen (RAG) untuk
+    pertanyaan tentang penukaran. LLM cukup mengekstrak tabel hadiah dari dokumen.
+    """
+    question = state["messages"][-1].content.lower()
+    if not ("tukar" in question and state.get("rag_context") and state.get("sql_context")):
+        return ""
+    points = _member_points(state["sql_context"])
+    if not points:
+        return ""
+    name, saldo = points
+    try:
+        table = get_llm().with_structured_output(RewardTable, method="function_calling").invoke(
+            [SystemMessage("Ekstrak tabel penukaran poin (hadiah dan poin per hadiah) dari teks ini. "
+                           "Kosongkan bila tidak ada.\n\n" + state["rag_context"])]
+        )
+    except Exception:
+        log.exception("Ekstraksi tabel penukaran poin gagal")
+        return ""
+    lines = []
+    for o in table.pilihan:
+        if o.poin <= 0:
+            continue
+        n = saldo // o.poin
+        lines.append(f"- {o.hadiah} ({o.poin} poin): "
+                     + (f"cukup untuk {n}, total {n * o.poin} poin, sisa {saldo - n * o.poin} poin"
+                        if n else "poin tidak cukup"))
+    if not lines:
+        return ""
+    return (f"PERHITUNGAN PENUKARAN POIN (dihitung sistem, masing-masing dari saldo penuh "
+            f"{saldo} poin milik {name}; pakai angka ini apa adanya, tulis dengan kalimat wajar):\n" + "\n".join(lines))
 
 
 def to_plain(text: str) -> str:
