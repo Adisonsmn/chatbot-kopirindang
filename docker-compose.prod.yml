@@ -1,0 +1,30 @@
+# Override untuk server produksi. Jalankan:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Butuh DOMAIN di .env (mis. kopirindang.southeastasia.cloudapp.azure.com).
+services:
+  db:
+    ports: !reset []          # database tidak dibuka ke luar VM
+
+  app:
+    ports: !reset []          # hanya bisa diakses lewat Caddy
+    expose:
+      - "8000"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+volumes:
+  caddy_data:
+  caddy_config:
