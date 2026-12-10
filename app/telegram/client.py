@@ -11,8 +11,10 @@ async def call(method: str, payload: dict) -> dict:
     token = get_settings().telegram_bot_token
     async with httpx.AsyncClient(timeout=30) as client:
         resp = await client.post(API.format(token=token, method=method), json=payload)
-        resp.raise_for_status()
-        return resp.json()
+    if resp.is_error:
+        # Jangan pakai raise_for_status(): pesannya memuat URL lengkap beserta token
+        raise RuntimeError(f"Telegram {method} gagal: HTTP {resp.status_code} {resp.text[:200]}")
+    return resp.json()
 
 
 async def send_message(chat_id: int, text: str) -> dict:

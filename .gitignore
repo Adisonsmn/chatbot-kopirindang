@@ -32,6 +32,7 @@ venv/
 # Data mentah (PDF & dataset dibagikan via link, tidak di-commit)
 data/pdf/*
 data/sql/*
+data/csv/*
 !data/**/.gitkeep
 
 # Schema/seed dataset di db/init (berisi data pelanggan); hanya ekstensi yang di-commit
