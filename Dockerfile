@@ -10,7 +10,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 COPY scripts ./scripts
-COPY data ./data
+# Hanya PDF untuk RAG; dataset SQL/CSV (data pelanggan) tidak ikut ke image
+COPY data/pdf ./data/pdf
 
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

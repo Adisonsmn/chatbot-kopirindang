@@ -1,0 +1,11 @@
+# Reverse proxy HTTPS (sertifikat Let's Encrypt otomatis) di depan FastAPI.
+# Hanya endpoint yang dibutuhkan yang dibuka; /docs dan lainnya tidak diekspos.
+{$DOMAIN} {
+	@public path /telegram/webhook /health
+	handle @public {
+		reverse_proxy app:8000
+	}
+	handle {
+		respond "Not found" 404
+	}
+}
