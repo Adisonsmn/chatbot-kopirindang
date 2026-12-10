@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime
+from functools import lru_cache
 from decimal import Decimal
 from typing import Any
 
@@ -54,6 +55,7 @@ _MONTHS = {
 
 
 # ----------------------------------------------------------------- koneksi --
+@lru_cache  # satu engine (dan pool koneksi) saja, bukan engine baru tiap query
 def _engine():
     """Engine bersama dari app.sql.db. Bila nanti ada user read-only (lihat
     db/readonly_user.sql) dan settings.postgres_ro_user diisi, pakai itu."""
