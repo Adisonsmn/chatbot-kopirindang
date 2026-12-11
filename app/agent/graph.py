@@ -112,7 +112,31 @@ def answer_node(state: AgentState) -> AgentState:
     except Exception:
         log.exception("Jawaban terstruktur gagal, pakai teks biasa")
         text = get_llm().invoke(messages).content
-    return {"messages": [AIMessage(content=to_plain(text))]}
+    return {"messages": [AIMessage(content=to_plain(_ensure_citation(text, state["rag_context"])))]}
+
+
+_CITED = re.compile(r"RDG-0\d\D{1,8}?\d")
+_WORD = re.compile(r"[a-z]{4,}|\d+")
+
+
+def _ensure_citation(answer: str, rag_context: str) -> str:
+    """Jawaban dokumen wajib bersitasi. Bila LLM tidak menulis sitasi (dan daftar sumber
+    kosong/tidak valid), pakai label potongan yang isinya paling banyak sama dengan jawaban."""
+    if _CITED.search(answer):
+        return answer
+    words = set(_WORD.findall(answer.lower()))
+    best, score = None, 0
+    for chunk in rag_context.split("\n\n---\n\n"):
+        m = re.match(r"\[(RDG-0\d, hal\. \d+)\]", chunk)
+        if not m:
+            continue
+        overlap = len(words & set(_WORD.findall(chunk.lower())))
+        if overlap > score:
+            best, score = m[1], overlap
+    if best:
+        log.warning("Jawaban tanpa sitasi, ditambahkan sumber %s", best)
+        return f"{answer.rstrip()}\n\nSumber: ({best})"
+    return answer
 
 
 class RewardOption(BaseModel):
