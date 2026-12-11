@@ -55,6 +55,9 @@ async def telegram_webhook(
         # tetap balas 200 ke Telegram supaya update tidak dikirim ulang terus-menerus
         log.exception("Gagal memproses pesan dari chat %s", chat_id)
         reply = ERROR_REPLY
+    if not (reply or "").strip():  # Telegram menolak pesan kosong, pengguna tidak dapat balasan
+        log.error("Balasan kosong untuk chat %s", chat_id)
+        reply = ERROR_REPLY
     if len(reply) > MAX_LEN:
         reply = reply[:MAX_LEN] + "…"
 

@@ -102,8 +102,12 @@ def answer_node(state: AgentState) -> AgentState:
     # Ada dokumen: minta jawaban + daftar sumber terstruktur, supaya sitasi selalu muncul
     # (LLM kadang lupa menulis sitasi di teks bebas). Sumber divalidasi terhadap label
     # potongan yang benar-benar diambil, jadi sitasi karangan dibuang.
+    # json_schema (bukan function_calling): lewat Sumopod, function_calling sering
+    # mengembalikan argumen kosong {} untuk jawaban panjang.
     try:
-        out = get_llm().with_structured_output(AnswerWithSources, method="function_calling").invoke(messages)
+        out = get_llm().with_structured_output(AnswerWithSources, method="json_schema").invoke(messages)
+        if not out.jawaban.strip():
+            raise ValueError("jawaban terstruktur kosong")
         text = _with_sources(out.jawaban, out.sumber, state["rag_context"])
     except Exception:
         log.exception("Jawaban terstruktur gagal, pakai teks biasa")
@@ -147,7 +151,7 @@ def _redemption_calc(state: AgentState) -> str:
         return ""
     name, saldo = points
     try:
-        table = get_llm().with_structured_output(RewardTable, method="function_calling").invoke(
+        table = get_llm().with_structured_output(RewardTable, method="json_schema").invoke(
             [SystemMessage("Ekstrak tabel penukaran poin (hadiah dan poin per hadiah) dari teks ini. "
                            "Kosongkan bila tidak ada.\n\n" + state["rag_context"])]
         )
